@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalkulator Damage SD Gundam G Generation Eternal</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--txt:#e8ebf0;--mut:#9aa3b2;--acc:#5ea8ff;--ok:#3fb97f;--warn:#e0a23f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,Segoe UI,Roboto,sans-serif;font-size:14px}
+header{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+h1{font-size:17px;margin:0}
+.sub{color:var(--mut);font-size:12px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.card h2{margin:0 0 10px;font-size:14px;color:var(--acc)}
+label{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px}
+select,input[type=text],input[type=number]{width:100%;background:#0d0f13;color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:7px 8px;font-size:13px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chk{display:flex;gap:7px;align-items:center;margin:7px 0;font-size:13px;color:var(--txt)}
+.chk input{width:auto}
+img.thumb{width:64px;height:64px;object-fit:contain;background:#0d0f13;border:1px solid var(--line);border-radius:8px}
+.head{display:flex;gap:10px;align-items:center}
+.big{font-size:30px;font-weight:800;line-height:1.1}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+td,th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.mut{color:var(--mut)} .ok{color:var(--ok)} .warn{color:var(--warn)}
+.effects{max-height:320px;overflow:auto}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 7px;font-size:11px;color:var(--mut)}
+button{background:var(--acc);border:0;color:#06121f;font-weight:700;border-radius:8px;padding:9px 14px;cursor:pointer}
+#status{color:var(--warn);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Kalkulator Damage — SD Gundam G Generation ETERNAL</h1>
+    <div class="sub">Port 1:1 dari kalkulator publik Soshage (data fansite, © Bandai Namco). Untuk referensi/pribadi.</div>
+  </div>
+  <div id="status">Memuat data…</div>
+</header>
+<main>
+  <section class="card">
+    <h2>Attacker</h2>
+    <div class="head"><img class="thumb" id="atkUnitImg" alt=""><div><div id="atkUnitName" style="font-weight:700">—</div><div class="mut" id="atkUnitMeta"></div></div></div>
+    <label>Unit penyerang</label>
+    <input type="text" id="atkUnitFilter" placeholder="Cari unit…">
+    <select id="atkUnit" size="6"></select>
+    <div class="row">
+      <div><label>Pilot</label><select id="atkPilot"></select></div>
+      <div><label>Senjata</label><select id="atkWeapon"></select></div>
+    </div>
+    <div class="row">
+      <div><label>Supporter</label><select id="atkSupporter"><option value="">— tidak ada —</option></select></div>
+      <div><label>LB supporter (0–3)</label><input type="number" id="atkSupporterLb" value="3" min="0" max="3"></div>
+    </div>
+    <label>Mod / Option Part</label>
+    <select id="atkMod"><option value="">— tidak ada —</option></select>
+    <h2 style="margin-top:16px">Defender</h2>
+    <div class="head"><img class="thumb" id="defUnitImg" alt=""><div><div id="defUnitName" style="font-weight:700">—</div><div class="mut" id="defUnitMeta"></div></div></div>
+    <label>Unit bertahan</label>
+    <input type="text" id="defUnitFilter" placeholder="Cari unit…">
+    <select id="defUnit" size="6"></select>
+    <div class="row">
+      <div><label>Pilot defender</label><select id="defPilot"></select></div>
+      <div><label>Supporter defender</label><select id="defSupporter"><option value="">— tidak ada —</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>LB supporter def (0–3)</label><input type="number" id="defSupporterLb" value="3" min="0" max="3"></div>
+      <div><label>Mod defender</label><select id="defMod"><option value="">— tidak ada —</option></select></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Kondisi Pertarungan</h2>
+    <div class="row">
+      <div><label>Terrain</label>
+        <select id="terrain">
+          <option value="ground" selected>Ground</option><option value="space">Space</option>
+          <option value="atmospheric">Atmospheric (udara)</option><option value="surface">Surface (air)</option><option value="underwater">Underwater</option>
+        </select></div>
+      <div><label>Weapon Lv</label><select id="weaponLevel"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Limit break senjata attacker</label><select id="weaponLimitBreak"><option>0</option><option>1</option><option>2</option><option selected>3</option></select></div>
+      <div><label>Limit break defender</label><select id="defenderLimitBreak"><option>0</option><option>1</option><option>2</option><option selected>3</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>Vigor attacker</label>
+        <select id="vigor"><option value="default" selected>Default (dari MP)</option><option value="mid">Mid</option><option value="high">High</option><option value="max">Max</option><option value="supercharged">Supercharged</option></select></div>
+      <div><label>Vigor defender</label>
+        <select id="defVigor"><option value="default" selected>Default (dari MP)</option><option value="mid">Mid</option><option value="high">High</option><option value="max">Max</option><option value="supercharged">Supercharged</option></select></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="chkSp" checked> SP stats (rarity &lt;5 pakai sp_max)</label>
+    <label class="chk"><input type="checkbox" id="chkSsp" checked> SSP mode</label>
+    <label class="chk"><input type="checkbox" id="chkSkills"> Terapkan skill pilot/unit (applySkills)</label>
+    <label class="chk"><input type="checkbox" id="chkCond"> Terapkan conditional passive</label>
+    <label class="chk"><input type="checkbox" id="chkCondWeap" checked> Terapkan conditional weapon effect</label>
+    <label class="chk"><input type="checkbox" id="chkDefending"> Defender sedang Defend / Support Defense</label>
+    <label class="chk"><input type="checkbox" id="chkSupAtk"> Support Attack (butuh trait 51 di pilot)</label>
+    <label class="chk"><input type="checkbox" id="chkSupDef"> Support Defense (butuh trait 52 di pilot defender)</label>
+    <div class="row">
+      <div><label>Buff % manual attacker</label><input type="number" id="buffPctAtk" value="0"></div>
+      <div><label>Buff flat manual attacker</label><input type="number" id="buffFlatAtk" value="0"></div>
+    </div>
+    <div class="row">
+      <div><label>Buff % manual defender</label><input type="number" id="buffPctDef" value="0"></div>
+      <div><label>Buff flat manual defender</label><input type="number" id="buffFlatDef" value="0"></div>
+    </div>
+    <div class="row">
+      <div><label>Accuracy modifier attacker (%)</label><input type="number" id="accAtk" value="0"></div>
+      <div><label>Accuracy modifier defender (%)</label><input type="number" id="accDef" value="0"></div>
+    </div>
+    <div class="row">
+      <div><label>Target damage rate (%) — untuk atribut terpilih</label><input type="number" id="targetRate" value="0"></div>
+      <div><label>Atribut debuff aktif</label>
+        <label class="chk"><input type="checkbox" id="attrPhys"> Physical</label>
+        <label class="chk"><input type="checkbox" id="attrBeam"> Beam</label>
+        <label class="chk"><input type="checkbox" id="attrSpec"> Special</label>
+      </div>
+    </div>
+    <div class="row">
+      <div><label>Debuff taken-up Phys (%)</label><input type="number" id="takenPhys" value="0"></div>
+      <div><label>Debuff taken-up Beam (%)</label><input type="number" id="takenBeam" value="0"></div>
+    </div>
+    <div class="row">
+      <div><label>Debuff taken-up Special (%)</label><input type="number" id="takenSpec" value="0"></div>
+      <div><label>&nbsp;</label><button id="btnCalc" type="button" style="width:100%">Hitung Damage</button></div>
+    </div>
+  </section>
+
+  <section class="card" style="grid-column:1/-1">
+    <h2>Hasil</h2>
+    <div id="result"><span class="mut">Pilih unit/pilot/senjata lalu tekan Hitung Damage.</span></div>
+  </section>
+</main>
+<script type="module" src="./calculator.js"></script>
+</body>
+</html>
