@@ -24,6 +24,98 @@ let unitById = new Map(), charById = new Map(), supById = new Map(), modById = n
 let seriesName = new Map(), factionName = new Map();
 let weaponNameById = new Map();
 let usefulnessByUnit = new Map();
+let EVENTS_DATA = null;
+
+/* ===== Unit Saya: kepemilikan unit + aturan boost Grand Offensive ===== */
+const OWNED_KEY = "sdgen_owned_v1";
+const EVENT_RULES = {
+  "240001": { title: "Grand Offensive Vol. 1", series: [10, 3000], tags: [1081, 1082], note: "Mobile Suit Gundam + SEED · One-Shot Killer + Lightning-Fast",
+    rewards: ["SSR Character: Yzak Joule", "SSR Unit: Duel Gundam Assault Shroud", "SSR Supporter: Flay Allster & Archangel"] },
+  "240002": { title: "Grand Offensive Vol. 2", series: [3700, 3750, 3760, 3780, 3790, 5000, 5010], tags: [1132, 1133], note: "Gundam 00 + Witch from Mercury · Shippujinrai + Tenacious",
+    rewards: ["SSR Character: Lockon Stratos", "SSR Unit: Gundam Dynames", "SSR Supporter: Feldt Grace & Ptolemaios"] },
+  "240003": { title: "Grand Offensive Vol. 3", series: [700, 800, 810, 820, 830, 3300, 3330, 3400], tags: [1082, 1134], note: "Z Gundam + SEED Destiny · One-Shot Killer + Heavy Hitter",
+    rewards: ["SSR Character: Jerid Messa", "SSR Unit: Baund Doc", "SSR Supporter: Bask Om & Dogosse Giar"] },
+};
+let OWNED = new Set();
+try {
+  for (const x of JSON.parse(localStorage.getItem(OWNED_KEY) || "[]") || []) {
+    const n = Number(x); if (Number.isFinite(n)) OWNED.add(n);
+  }
+} catch (e) { OWNED = new Set(); }
+function saveOwned() { try { localStorage.setItem(OWNED_KEY, JSON.stringify([...OWNED])); } catch (e) {} }
+function ownedEventRules(evId) { return evId && EVENT_RULES[String(evId)] ? EVENT_RULES[String(evId)] : null; }
+function ownedScheduleLabel(sid) {
+  const s = String(sid || "");
+  if (s.length < 8) return "";
+  const y = 2000 + Number(s.slice(0, 2)), m = Number(s.slice(2, 4)), d = Number(s.slice(4, 6));
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) {
+    return dt.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+  }
+  return "sched " + s.slice(0, 6);
+}
+function ownedAllEvents() {
+  const live = ((EVENTS_DATA && EVENTS_DATA.events) || []).map(e => ({
+    id: String(e.id),
+    title: e.title || ("Event " + e.id),
+    eventType: Number(e.eventType) || 0,
+    scheduleId: String(e.scheduleId ?? ""),
+    dateLabel: ownedScheduleLabel(e.scheduleId),
+  }));
+  if (live.length) return live.sort((a, b) => (Number(b.scheduleId) - Number(a.scheduleId)) || b.id.localeCompare(a.id));
+  return Object.keys(EVENT_RULES).map(id => ({ id, title: EVENT_RULES[id].title, eventType: 4, scheduleId: "", dateLabel: "" }));
+}
+function ownedEventGroups() {
+  const all = ownedAllEvents();
+  const order = [
+    ["Grand Offensive / Map Event", [4]],
+    ["Story Event", [2, 7, 12]],
+    ["Fierce Enemy Assault", [3, 11]],
+    ["Generation Tower", [5]],
+    ["Season / Master League", [6]],
+    ["Special Stage", [8, 9]],
+    ["E Simulator", [10]],
+  ];
+  const used = new Set();
+  const groups = [];
+  for (const [label, types] of order) {
+    const items = all.filter(e => types.includes(e.eventType));
+    if (items.length) { groups.push({ label, items }); items.forEach(e => used.add(e.id)); }
+  }
+  const rest = all.filter(e => !used.has(e.id));
+  if (rest.length) groups.push({ label: "Lainnya", items: rest });
+  return groups;
+}
+function ownedDerivedSeries(s) { return (parseInt(String(s.id).slice(0, 4), 10) - 1000) * 10; }
+function ownedStatus(item, kind, evId) {
+  const r = ownedEventRules(evId);
+  if (!r) return { series: false, tag: false, both: false, any: false };
+  if (kind === "ship") {
+    const st = r.series.includes(ownedDerivedSeries(item));
+    return { series: st, tag: false, both: false, any: st };
+  }
+  const ser = holderSeriesIds(item).some(id => r.series.includes(id));
+  const tag = holderTagIds(item).some(id => r.tags.includes(id));
+  return { series: ser, tag: tag, both: ser && tag, any: ser || tag };
+}
+function ownedBadges(item, kind, evId) {
+  const r = ownedEventRules(evId);
+  const st = ownedStatus(item, kind, evId);
+  if (!r) return '<span class="mut">—</span>';
+  let out = "";
+  if (st.both) out += '<span class="ob ob-both">BOTH</span>';
+  else if (st.any) out += '<span class="ob ob-any">BISA</span>';
+  if (st.series) {
+    const names = kind === "ship"
+      ? [seriesName.get(ownedDerivedSeries(item)) || ("Series " + ownedDerivedSeries(item))]
+      : r.series.filter(id => holderSeriesIds(item).includes(id)).map(id => seriesName.get(id) || ("Series " + id));
+    out += [...new Set(names)].map(n => `<span class="ob ob-ser">${esc(n)}</span>`).join("");
+  }
+  if (kind === "unit") {
+    out += r.tags.filter(id => holderTagIds(item).includes(id)).map(id => `<span class="ob ob-tag">${esc(factionName.get(id) || ("Tag " + id))}</span>`).join("");
+  }
+  return out || '<span class="mut">—</span>';
+}
 
 const TERRAIN_LABEL = {space:"Space", atmospheric:"Atmospheric", ground:"Ground", surface:"Surface", underwater:"Underwater"};
 const TERRAIN_ICON = {3:"○",2:"△",1:"×"};
@@ -176,6 +268,7 @@ function route() {
     else if (page === "tier-pilot") r = renderTierPilot();
     else if (page === "tier-ssp") r = renderTierSsp();
     else if (page === "team") r = renderTeam();
+    else if (page === "owned") r = renderOwned();
     else r = renderUnits();
     enhanceTables();
     return r;
@@ -1665,6 +1758,179 @@ async function autoBuildTeam() {
   }
 }
 
+const EVENT_TYPE_NAMES = { 2: "Story Event", 3: "Fierce Enemy Assault", 4: "Grand Offensive / Map Event", 5: "Generation Tower", 6: "Season / Master League", 7: "Story Event", 8: "Special Stage", 9: "Special Stage", 10: "E Simulator", 11: "Fierce Enemy Assault: Special Ops", 12: "Story Event" };
+
+function eventGuideTopUnits(ok, limit = 12) {
+  return DATA.units
+    .filter(u => u.rarity >= 4 && ok(u))
+    .map(u => ({ u, use: usefulnessByUnit.get(u.id) || null }))
+    .sort((a, b) => ((a.use?.rank ?? 99999) - (b.use?.rank ?? 99999)) || (b.u.rarity - a.u.rarity) || a.u.name.localeCompare(b.u.name))
+    .slice(0, limit);
+}
+function eventGuideUnitTable(rows, mode, evId) {
+  return `<table><thead><tr><th class="num">#</th><th>Unit</th><th class="num">Rarity</th><th>Boost</th><th class="num">Skor guna</th><th class="num">Damage</th></tr></thead><tbody>` +
+    rows.map(({ u, use }) => {
+      const st = ownedStatus(u, "unit", evId);
+      const badge = (mode === "story") ? '<span class="ob ob-ser">SERIES</span>'
+        : st.both ? '<span class="ob ob-both">BOTH</span>' : st.series ? '<span class="ob ob-ser">SERIES</span>' : '<span class="ob ob-tag">TAG</span>';
+      return `<tr><td class="num">${use ? "#" + esc(use.rank) : "—"}</td><td><a class="rowlink" href="#unit/${u.id}">${imgTag(u.icon)}${esc(u.name)}</a></td><td class="num">${stars(u.rarity)} ${RAR[u.rarity] || ""}</td><td>${badge}</td><td class="num">${use ? esc(use.usefulnessScore) : "—"}</td><td class="num">${use ? fmt(use.damage) : "—"}</td></tr>`;
+    }).join("") + `</tbody></table>`;
+}
+
+function eventGuideHtml(evId) {
+  const all = ownedAllEvents();
+  const ev = all.find(e => e.id === String(evId));
+  if (!ev) return "";
+  const rules = ownedEventRules(evId);
+  const raw = ((EVENTS_DATA && EVENTS_DATA.events) || []).find(e => String(e.id) === String(evId)) || null;
+  const story = raw && raw.detail && raw.detail.story ? raw.detail.story : null;
+  if (!rules && !story) return "";
+  let html = `<div class="card guide-card">
+    <h2>Guide Event: ${esc(ev.title)}</h2>
+    <div class="detailgrid">
+      <div class="statbox"><div class="k">Tipe</div><div class="v" style="font-size:14px">${esc(EVENT_TYPE_NAMES[ev.eventType] || ("Type " + ev.eventType))}</div></div>
+      <div class="statbox"><div class="k">Jadwal (scheduleId)</div><div class="v" style="font-size:14px">${esc(ev.dateLabel || "—")}</div></div>
+      <div class="statbox"><div class="k">Kode</div><div class="v" style="font-size:13px">${esc(ev.scheduleId || ev.id)}</div></div>
+    </div>`;
+
+  if (rules) {
+    const boosted = DATA.units.filter(u => u.rarity >= 4 && ownedStatus(u, "unit", evId).any);
+    const bothCnt = boosted.filter(u => ownedStatus(u, "unit", evId).both).length;
+    const top = eventGuideTopUnits(u => ownedStatus(u, "unit", evId).any, 12);
+    const ships = DATA.supporters.filter(s => ownedStatus(s, "ship", evId).any);
+    html += `<h3>Boost &amp; Sortie Restriction</h3>
+      <div><b>Series:</b> ${rules.series.map(id => `<span class="ob ob-ser">${esc(seriesName.get(id) || ("Series " + id))}</span>`).join("")}</div>
+      <div style="margin-top:4px"><b>Tag:</b> ${rules.tags.map(id => `<span class="ob ob-tag">${esc(factionName.get(id) || ("Tag " + id))}</span>`).join("")}</div>
+      <div class="mut" style="margin-top:6px">Series + tag bisa digabung; efek boost yang sama tidak menumpuk. Kekuatan boost diatur lewat Communications Base. Unit SSR/UR yang kena: <b>${fmt(boosted.length)}</b> (BOTH: <b>${fmt(bothCnt)}</b>).</div>
+      ${(rules.rewards || []).length ? `<h3>Hadiah Utama (SSR)</h3><ul style="margin:4px 0 8px;padding-left:18px">${rules.rewards.map(r => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+      <h3>Unit SSR/UR Kena Boost — Teratas (skor kegunaan)</h3>
+      ${eventGuideUnitTable(top, "go", evId)}
+      <div class="mut" style="margin-top:6px">Kapal/supporter kena series (${fmt(ships.length)}): ${ships.length ? ships.map(s => `${esc(s.name)} (${RAR[s.rarity] || s.rarity})`).join(" · ") : "—"}</div>`;
+  }
+
+  if (story) {
+    const serId = story.series_id;
+    const serNm = seriesName.get(serId) || ("Series " + serId);
+    const bosses = story.boss || [];
+    const stageList = ((ENEMIES && ENEMIES.stages) || []).filter(s => s.seriesId === serId);
+    const top = eventGuideTopUnits(u => holderSeriesIds(u).includes(serId), 10);
+    html += `<h3>Data Story Event</h3>
+      <div><b>Series:</b> <span class="ob ob-ser">${esc(serNm)}</span> · Boss: <b>${fmt((story.boss || []).length)}</b> · Stage di data musuh: <b>${fmt(stageList.length)}</b></div>
+      ${bosses.length ? `<div style="margin-top:6px">${bosses.map(b => `<span class="tag">${esc(b.name || ("Stage " + b.stage_id))}</span>`).join("")}</div>` : ""}
+      ${stageList.length ? `<div class="oc-table" style="overflow-x:auto;margin-top:8px"><table><thead><tr><th>Stage</th><th class="num">CP</th><th>Terrain</th><th class="num">Musuh</th><th>Boss stage?</th></tr></thead><tbody>${stageList.slice(0, 15).map(s => `<tr><td>${esc(s.title)}</td><td class="num">${fmt(s.cp)}</td><td>${esc(s.terrain)}</td><td class="num">${s.enemies.length}</td><td>${s.bossStage ? "Ya" : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      <h3>Unit Series Event — Teratas (SSR/UR)</h3>
+      ${top.length ? eventGuideUnitTable(top, "story", evId) : '<p class="mut">—</p>'}`;
+  }
+
+  html += `<p class="mut" style="margin:10px 0 0;font-size:12px">Guide dibuat otomatis dari data repo (events.json, enemies.json, slim.json, tiers.json) + aturan resmi Grand Offensive. Event yang belum punya aturan resmi hanya menampilkan bagian yang datanya tersedia.</p></div>`;
+  return html;
+}
+
+function renderOwned() {
+  setNav("owned");
+  const f0 = window.__ownedFilter || {};
+  const rawQ = f0.q || "";
+  const q = rawQ.toLowerCase();
+  const evId = f0.event === undefined ? "240003" : f0.event;
+  const kind = f0.kind || "unit";
+  const rar = f0.rarity === undefined ? "45" : f0.rarity;
+  const boost = f0.boost || "";
+  const own = f0.own !== undefined ? f0.own : (OWNED.size ? "1" : "0");
+  const f = { event: evId, kind, rarity: rar, boost, own, q: rawQ };
+  window.__ownedFilter = f;
+  const rules = ownedEventRules(evId);
+  const list0 = kind === "ship" ? DATA.supporters : DATA.units;
+  let list = list0.filter(x => {
+    if (rar === "45") { if (x.rarity < 4) return false; }
+    else if (rar && String(x.rarity) !== String(rar)) return false;
+    const has = OWNED.has(x.id);
+    if (own === "1" && !has) return false;
+    if (own === "2" && has) return false;
+    const st = ownedStatus(x, kind, evId);
+    if (boost === "any" && !st.any) return false;
+    if (boost === "both" && !st.both) return false;
+    if (boost === "series" && !(st.series && !st.tag)) return false;
+    if (boost === "tag" && !(st.tag && !st.series)) return false;
+    if (boost === "none" && st.any) return false;
+    if (q) {
+      const hay = [x.name, kind === "ship" ? supporterSeriesNames(x).join(" ") : (seriesLabel(x) + " " + tagNames(x).join(" "))].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  const prio = x => { const st = ownedStatus(x, kind, evId); return st.both ? 3 : st.any ? 2 : 0; };
+  list.sort((a, b) => (prio(b) - prio(a)) || (b.rarity - a.rarity) || a.name.localeCompare(b.name));
+  const info = paginateList(list, "owned", { event: evId, kind, rarity: rar, boost, own, q }, 50);
+
+  const ownUnits = DATA.units.filter(x => OWNED.has(x.id));
+  const ownShips = DATA.supporters.filter(x => OWNED.has(x.id));
+  const cntAny = rules ? (kind === "unit" ? ownUnits.filter(x => ownedStatus(x, "unit", evId).any).length : ownShips.filter(x => ownedStatus(x, "ship", evId).any).length) : null;
+  const cntBoth = rules ? ownUnits.filter(x => ownedStatus(x, "unit", evId).both).length : null;
+  const evOpts = ownedAllEvents();
+  const selEv = evOpts.find(e => e.id === String(evId)) || null;
+  const evTitle = selEv ? (selEv.title + (selEv.dateLabel ? " · " + selEv.dateLabel : "")) : ("Event " + evId);
+
+  view.innerHTML = `
+    <h2>Unit Saya (${fmt(OWNED.size)})</h2>
+    ${hosta("Tandai unit/kapal yang kamu punya lewat kolom <b>Punya</b> — tersimpan otomatis di browser (localStorage). Pilih event (semua event sudah tersedia: selesai, berjalan, maupun mendatang) untuk melihat <b>BISA</b> dibawa (kena series/tag) dan <b>BOTH</b> (series + tag sekaligus = boost maksimal). Tanggal di pilihan event diambil dari <b>scheduleId</b> (perkiraan jadwal). Aturan boost tersedia untuk Grand Offensive Vol. 1–3; event lain ditandai belum ada aturan. Setelah unit dicentang, daftar otomatis menyesuaikan ke roster yang dipunyai dan diurutkan dari yang kena boost.")}
+    ${statBoxes("Ringkasan", [["Unit dimiliki", fmt(ownUnits.length)], ["UR", fmt(ownUnits.filter(x => x.rarity === 5).length)], ["SSR", fmt(ownUnits.filter(x => x.rarity === 4).length)], ["Kapal dimiliki", fmt(ownShips.length)], ["Bisa dibawa (event)", fmt(cntAny)], ["BOTH (series+tag)", fmt(cntBoth)]])}
+    <div class="owned-note">${rules ? `<b>${esc(evTitle)}</b> — ${esc(rules.note)}. <b>BISA</b> = boleh dibawa / kena boost; <b>BOTH</b> = kena series + tag sekaligus. Pengumuman resmi tidak menyebut angka pasti 100%.` : (evId ? `<b>${esc(evTitle)}</b> — aturan boost/sortie untuk event ini belum tersedia di data kita (baru Grand Offensive Vol. 1–3).` : `Pilih event untuk melihat unit yang bisa dibawa & kena boost. Total event tersedia: ${fmt(evOpts.length)} (termasuk yang sudah selesai).`)}</div>
+    ${eventGuideHtml(evId)}
+    <div class="filters">
+      <div><label>Event</label><select id="oEvent"><option value="">Tanpa event</option>${ownedEventGroups().map(g => `<optgroup label="${esc(g.label)}">${g.items.map(e => `<option value="${e.id}" ${String(evId) === e.id ? "selected" : ""}>${esc(e.title)}${e.dateLabel ? " · " + esc(e.dateLabel) : ""}</option>`).join("")}</optgroup>`).join("")}</select></div>
+      <div><label>Jenis</label><select id="oKind"><option value="unit" ${kind === "unit" ? "selected" : ""}>Unit</option><option value="ship" ${kind === "ship" ? "selected" : ""}>Kapal / Supporter</option></select></div>
+      <div><label>Cari</label><input type="text" id="oQ" value="${esc(rawQ)}" placeholder="Nama / series / tag…"></div>
+      <div><label>Rarity</label><select id="oRar">${[["", "Semua rarity"], ["45", "UR + SSR"], ["5", "5★ UR"], ["4", "4★ SSR"], ["3", "3★ SR"], ["2", "2★ R"], ["1", "1★ N"]].map(([v, n]) => `<option value="${v}" ${rar === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div><label>Boost event</label><select id="oBoost">${[["", "Semua"], ["any", "Bisa dibawa"], ["both", "BOTH (series+tag)"], ["series", "Series saja"], ["tag", "Tag saja"], ["none", "Tidak kena"]].map(([v, n]) => `<option value="${v}" ${boost === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div><label>Kepemilikan</label><select id="oOwn">${[["0", "Semua"], ["1", "Yang punya"], ["2", "Belum punya"]].map(([v, n]) => `<option value="${v}" ${own === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div style="display:flex;gap:6px;align-items:flex-end"><button type="button" class="pagerbtn" id="oExp">Export</button><button type="button" class="pagerbtn" id="oImp">Import</button><button type="button" class="pagerbtn" id="oClr">Reset</button><input type="file" id="oFile" accept="application/json" hidden></div>
+    </div>
+    <table><thead><tr><th>Punya</th><th>${kind === "ship" ? "Kapal / Supporter" : "Unit"}</th><th class="num">Rarity</th><th>Series</th><th>Boost event</th></tr></thead>
+    <tbody>${info.items.map(x => {
+      const has = OWNED.has(x.id);
+      const link = kind === "ship" ? `#supporter/${x.id}` : `#unit/${x.id}`;
+      const ser = kind === "ship" ? (supporterSeriesNames(x).join(", ") || (seriesName.get(ownedDerivedSeries(x)) || "—")) : seriesLabel(x);
+      return `<tr class="${has ? "owned-row" : ""}">
+        <td><input type="checkbox" class="ochk" data-id="${x.id}" ${has ? "checked" : ""} title="Tandai yang dipunyai"></td>
+        <td><a class="rowlink" href="${link}">${imgTag(x.icon)}${esc(x.name)}</a></td>
+        <td class="num">${stars(x.rarity)} ${RAR[x.rarity] || ""}</td>
+        <td>${esc(ser)}</td>
+        <td>${ownedBadges(x, kind, evId)}</td></tr>`;
+    }).join("") || '<tr><td colspan="5" class="mut">Tidak ada yang cocok.</td></tr>'}</tbody></table>
+    ${pagerHtml("owned", info)}`;
+
+  const setF = () => { window.__ownedFilter = { event: $("oEvent").value, kind: $("oKind").value, rarity: $("oRar").value, boost: $("oBoost").value, own: $("oOwn").value, q: $("oQ").value }; renderOwned(); };
+  ["oEvent", "oKind", "oRar", "oBoost", "oOwn"].forEach(id => $(id).addEventListener("change", setF));
+  $("oQ").addEventListener("input", () => { setF(); const el = $("oQ"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+  view.querySelectorAll(".ochk").forEach(c => c.addEventListener("change", () => {
+    const id = Number(c.dataset.id);
+    const wasEmpty = OWNED.size === 0;
+    if (c.checked) OWNED.add(id); else OWNED.delete(id);
+    saveOwned();
+    if (c.checked && wasEmpty && window.__ownedFilter && window.__ownedFilter.own !== "1") window.__ownedFilter.own = "1";
+    renderOwned();
+  }));
+  $("oExp").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify([...OWNED])], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "sdgen-owned.json"; a.click(); URL.revokeObjectURL(a.href);
+  });
+  $("oImp").addEventListener("click", () => $("oFile").click());
+  $("oFile").addEventListener("change", ev => {
+    const file = ev.target.files[0]; if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      try {
+        const arr = JSON.parse(fr.result);
+        if (!Array.isArray(arr)) { alert("File JSON harus berupa array ID."); return; }
+        arr.forEach(x => { const n = Number(x); if (Number.isFinite(n)) OWNED.add(n); });
+        saveOwned(); renderOwned(); alert("Import " + arr.length + " entri.");
+      } catch (e) { alert("File JSON tidak valid."); }
+    };
+    fr.readAsText(file); ev.target.value = "";
+  });
+  $("oClr").addEventListener("click", () => { if (confirm("Hapus semua tanda kepemilikan?")) { OWNED.clear(); saveOwned(); renderOwned(); } });
+}
+
 function enhanceTables() {
   document.querySelectorAll("#view table").forEach(table => {
     const thead = table.querySelector("thead");
@@ -1738,6 +2004,10 @@ async function init() {
     const enRes = await fetch("./data/enemies.json");
     if (enRes.ok) ENEMIES = await enRes.json();
   } catch (e) { ENEMIES = null; }
+  try {
+    const evRes = await fetch("./data/events.json");
+    if (evRes.ok) EVENTS_DATA = await evRes.json();
+  } catch (e) { EVENTS_DATA = null; }
   if (!location.hash) location.hash = "#units";
   wireGlobalPagination();
   route();

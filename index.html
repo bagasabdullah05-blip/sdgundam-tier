@@ -156,6 +156,16 @@ a.rowlink:hover{color:var(--acc);text-decoration:underline;text-underline-offset
 .btn:active{transform:translateY(0)}
 .btn:disabled{opacity:.55;cursor:wait;transform:none}
 
+/* ===== Owned / Unit Saya ===== */
+.ob{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;margin:1px 4px 1px 0;white-space:nowrap}
+.ob-both{background:var(--ok);color:#052e1c;border-color:var(--ok)}
+.ob-any{background:var(--acc);color:#1a1200;border-color:var(--acc)}
+.ob-ser{color:var(--acc2);border-color:#2f6f9f}
+.ob-tag{color:#ffc53d;border-color:#7a5a17}
+tr.owned-row{background:rgba(52,211,153,.07)!important}
+.owned-note{background:var(--panel-in);border:1px solid var(--line-soft);border-left:3px solid var(--acc);border-radius:10px;padding:10px 13px;margin-bottom:14px;color:var(--mut);font-size:13px}
+.owned-note b{color:var(--txt)}
+
 /* ===== Team ===== */
 .teamgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
 .teamcard{
@@ -290,6 +300,7 @@ a.rowlink:hover{color:var(--acc);text-decoration:underline;text-underline-offset
     <a href="#tier-pilot" data-nav="tier-pilot">Tier Pilot</a>
     <a href="#tier-ssp" data-nav="tier-ssp">Tier SSP</a>
     <span class="navlabel">Alat</span>
+    <a href="#owned" data-nav="owned">Unit Saya</a>
     <a href="#team" data-nav="team">Build Team</a>
     <a class="navcalc" href="./calculator.html">Kalkulator →</a>
   </nav>
