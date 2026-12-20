@@ -263,11 +263,10 @@ function route() {
     else if (page === "skills") r = renderSkills();
     else if (page === "abilities") r = renderAbilities();
     else if (page === "tier-damage") r = renderTierDamage();
-    else if (page === "tier-unit") r = renderTierUnit();
-    else if (page === "tier-usefulness") r = renderTierUsefulness();
-    else if (page === "tier-pilot") r = renderTierPilot();
-    else if (page === "tier-ssp") r = renderTierSsp();
+    else if (page === "tier-unit" || page === "tier-usefulness" || page === "tier-pilot") r = renderTierDamage();
+    else if (page === "tier-ssp" || page === "sp-ssp") r = renderTierSsp();
     else if (page === "team") r = renderTeam();
+    else if (page === "collection") r = renderCollection();
     else if (page === "owned") r = renderOwned();
     else r = renderUnits();
     enhanceTables();
@@ -771,23 +770,56 @@ function renderTierPilot() {
   $("fSeries").addEventListener("change", (ev) => { window.__tierPilotFilter = {q: $("fQ").value, tag: $("fTag").value, series: ev.target.value}; renderTierPilot(); });
   enhanceTables();
 }
+function sspReleaseLines(u) {
+  const sc = u?.ssp_config;
+  if (!sc) return [];
+  const releases = [...(sc.initial_release ? [sc.initial_release] : []), ...((sc.cores || []).flatMap(c => c.releases || []))];
+  const lines = [];
+  for (const rel of releases) {
+    if (!rel) continue;
+    if (rel.ability_change?.ability) lines.push(`Ability: ${esc((rel.ability_change.before_ability_id === 0 ? "(baru) " : "") + (rel.ability_change.ability?.detail?.name || rel.ability_change.ability?.id || ""))}`);
+    if (rel.weapon_enhance) lines.push(`Weapon enhance → ${esc(weaponNameById.get(rel.weapon_enhance.target_weapon_id) || rel.weapon_enhance.target_weapon_id)}: +${esc(rel.weapon_enhance.effect_value)}`);
+    if (rel.weapon_effect) { const t = rel.weapon_effect.weapon_trait?.trait || rel.weapon_effect.weapon_trait; lines.push(`Weapon effect → ${esc(weaponNameById.get(rel.weapon_effect.target_weapon_id) || rel.weapon_effect.target_weapon_id)}: ${esc(t?.desc || t?.name || "")}`); }
+    if (rel.status_up) lines.push(`Status up type ${esc(rel.status_up.unit_status_type_index)}: +${esc(rel.status_up.effect_value)}`);
+    if (rel.weapon_change) lines.push(`Weapon change: ${esc(rel.weapon_change.before_weapon_id || 0)} → ${esc(weaponNameById.get(rel.weapon_change.after_weapon_id) || rel.weapon_change.after_weapon_id || "")}`);
+  }
+  return lines;
+}
 function renderTierSsp() {
   setNav("tier-ssp");
-  const rows = TIERS.sspTier;
-  const st = window.__tierSspFilter || {q:"", ssp:false, tag:"", series:""};
-  const filtered = rows.filter(r => tierUnitMatches(r, {q:(st.q||"").toLowerCase(), tag:st.tag, series:st.series}, (rr) => !st.ssp || rr.hasSsp));
-  const info = paginateList(filtered, "tier-ssp", st, 50);
-  view.innerHTML = `<h2>Tier List SSP — Gain Damage dari SSP (${rows.length} unit)</h2>
-    <div class="mut" style="margin-bottom:10px;max-width:1100px">Untuk senjata terbaik tiap unit (dari tier damage), damage dihitung ulang dengan SSP aktif vs nonaktif (semua kondisi lain sama seperti skenario tier damage). Delta = expected SSP-on − SSP-off. Unit tanpa konfigurasi SSP punya delta 0. Filter “Hanya SSP” menyembunyikan unit tanpa SSP. Klik judul kolom untuk sortir.</div>
-    <div class="filters"><div><label>Cari</label><input type="text" id="fQ" value="${esc(st.q||"")}" placeholder="Unit / senjata / tag / series…"></div><div><label>Tag</label><select id="fTag">${tagOptions(st.tag)}</select></div><div><label>Series</label><select id="fSeries">${seriesOptions(st.series)}</select></div><label style="display:flex;gap:6px;align-items:center;color:var(--txt)"><input type="checkbox" id="fSsp" ${st.ssp?"checked":""}> Hanya SSP</label><span class="mut" id="cnt">${fmt(filtered.length)} baris</span></div>
-    <table><thead><tr><th class="num">Rank</th><th>Unit</th><th>Senjata Terbaik</th><th>Pilot</th><th class="num">Gain (Δ)</th><th class="num">Gain %</th><th class="num">SSP ON</th><th class="num">SSP OFF</th><th>SSP?</th></tr></thead>
-    <tbody id="tbody">${info.items.map(r => { const u = unitById.get(r.unitId); return `<tr data-ssp="${r.hasSsp?1:0}" ${rowTagSeriesAttrs(u||{})}><td class="num">${r.rank}</td><td><a class="rowlink" href="#unit/${r.unitId}">${imgTag(r.icon)}${esc(r.unitName)}</a> <span class="mut">★${r.rarity}</span> ${roleBadge(u?.role)} <span class="mut">${esc(seriesLabel(u||{}))}</span><div>${u?tagNames(u).map(t=>`<span class="tag">${esc(t)}</span>`).join(""):""}</div></td><td>${esc(r.weaponName)}</td><td>${esc(r.pilotName)}</td><td class="num"><b>+${fmt(r.delta)}</b></td><td class="num">+${fmt(r.deltaPct)}%</td><td class="num">${fmt(r.expectedSspOn)}</td><td class="num">${fmt(r.expectedSspOff)}</td><td>${r.hasSsp?pill("SSP"):""}</td></tr>`; }).join("")}</tbody></table>
-    ${pagerHtml("tier-ssp", info)}`;
-  const readSt = () => ({q: $("fQ").value, ssp: $("fSsp").checked, tag: $("fTag").value, series: $("fSeries").value});
-  $("fQ").addEventListener("input", (ev) => { window.__tierSspFilter = {...readSt(), q: ev.target.value}; renderTierSsp(); const el=$("fQ"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
-  $("fSsp").addEventListener("change", () => { window.__tierSspFilter = readSt(); renderTierSsp(); });
-  $("fTag").addEventListener("change", () => { window.__tierSspFilter = readSt(); renderTierSsp(); });
-  $("fSeries").addEventListener("change", () => { window.__tierSspFilter = readSt(); renderTierSsp(); });
+  const st = window.__spSspFilter || {q:"", kind:"ssp", tag:"", series:"", rar:""};
+  const all = DATA.units.filter(u => st.kind === "sp" ? u.rarity < 5 : !!u.ssp_config);
+  const filtered = all.filter(u => {
+    if (st.rar && String(u.rarity) !== String(st.rar)) return false;
+    if (!holderMatchesTagSeries(u, st.tag, st.series)) return false;
+    if (st.q) {
+      const qq = st.q.toLowerCase();
+      const releasesText = sspReleaseLines(u).map(x => x.replace(/<[^>]+>/g, "")).join(" ");
+      if (!`${u.name} ${tagNames(u).join(" ")} ${seriesLabel(u)} ${releasesText}`.toLowerCase().includes(qq)) return false;
+    }
+    return true;
+  }).sort((a, b) => (b.rarity - a.rarity) || a.name.localeCompare(b.name));
+  const info = paginateList(filtered, "sp-ssp", st, 50);
+  const isSp = st.kind === "sp";
+  view.innerHTML = `<h2>SP &amp; SSP — Perubahan Unit</h2>
+    <div class="mut" style="margin-bottom:10px;max-width:1100px">Bukan tier list — ini halaman referensi perubahan per unit. <b>SP</b> (rarity &lt; 5): stat SP dibandingkan stat Max biasa. <b>SSP</b> (unit dengan konfigurasi SSP): bonus stat SSP (awal → maks) dan isi release-nya (ganti/ubah ability &amp; senjata, weapon enhance/effect, status up). Klik nama unit untuk detail lengkap. Klik judul kolom untuk sortir halaman ini.</div>
+    <div class="filters"><div><label>Cari</label><input type="text" id="fQ" value="${esc(st.q||"")}" placeholder="Unit / tag / series / isi release…"></div><div><label>Jenis</label><select id="fKind"><option value="ssp" ${st.kind==="ssp"?"selected":""}>SSP (unit dengan SSP)</option><option value="sp" ${st.kind==="sp"?"selected":""}>SP (rarity di bawah UR)</option></select></div><div><label>Rarity</label><select id="fRar">${rarityOptions(st.rar)}</select></div><div><label>Tag</label><select id="fTag">${tagOptions(st.tag)}</select></div><div><label>Series</label><select id="fSeries">${seriesOptions(st.series)}</select></div><span class="mut" id="cnt">${fmt(filtered.length)} unit</span></div>
+    <table><thead><tr><th>Unit</th><th class="num">Rarity</th>${isSp ? `<th class="num">HP Max → SP</th><th class="num">ATK Max → SP</th><th class="num">DEF Max → SP</th><th class="num">MOB Max → SP</th>` : `<th>Bonus SSP (awal → maks)</th><th>Release SSP</th>`}<th>SSP?</th></tr></thead>
+    <tbody id="tbody">${info.items.map(u => {
+      const stt = u.stats || {};
+      const sc = u.ssp_config;
+      const ss = sc?.stats || {};
+      const sspBonus = sc ? `HP +${fmt(ss.ssp_hp)} → +${fmt(ss.ssp_max_hp)} · ATK +${fmt(ss.ssp_attack)} → +${fmt(ss.ssp_max_attack)} · DEF +${fmt(ss.ssp_defense)} → +${fmt(ss.ssp_max_defense)} · MOB +${fmt(ss.ssp_mobility)} → +${fmt(ss.ssp_max_mobility)} · EN +${fmt(ss.ssp_en)} → +${fmt(ss.ssp_max_en)}` : "—";
+      const relLines = sspReleaseLines(u);
+      return `<tr ${rowTagSeriesAttrs(u)}><td><a class="rowlink" href="#unit/${u.id}">${imgTag(u.icon)}${esc(u.name)}</a> ${roleBadge(u.role)} <span class="mut">${esc(seriesLabel(u))}</span><div>${tagNames(u).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div></td><td class="num">${stars(u.rarity)}</td>${isSp ? `<td class="num">${fmt(stt.max_hp)} → <b>${fmt(stt.sp_max_hp)}</b></td><td class="num">${fmt(stt.max_attack)} → <b>${fmt(stt.sp_max_attack)}</b></td><td class="num">${fmt(stt.max_defense)} → <b>${fmt(stt.sp_max_defense)}</b></td><td class="num">${fmt(stt.max_mobility)} → <b>${fmt(stt.sp_max_mobility)}</b></td>` : `<td>${esc(sspBonus)}</td><td>${relLines.length ? relLines.map(x=>`<div>• ${x}</div>`).join("") : '<span class="mut">—</span>'}</td>`}<td>${u.ssp_config ? pill("SSP") : ""}</td></tr>`;
+    }).join("") || '<tr><td colspan="8" class="mut">Tidak ada unit yang cocok.</td></tr>'}</tbody></table>
+    ${pagerHtml("sp-ssp", info)}`;
+  const readSt = () => ({q: $("fQ").value, kind: $("fKind").value, rar: $("fRar").value, tag: $("fTag").value, series: $("fSeries").value});
+  $("fQ").addEventListener("input", (ev) => { window.__spSspFilter = {...readSt(), q: ev.target.value}; renderTierSsp(); const el=$("fQ"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+  $("fKind").addEventListener("change", () => { window.__spSspFilter = readSt(); renderTierSsp(); });
+  $("fRar").addEventListener("change", () => { window.__spSspFilter = readSt(); renderTierSsp(); });
+  $("fTag").addEventListener("change", () => { window.__spSspFilter = readSt(); renderTierSsp(); });
+  $("fSeries").addEventListener("change", () => { window.__spSspFilter = readSt(); renderTierSsp(); });
   enhanceTables();
 }
 
@@ -1019,7 +1051,7 @@ function openPilotPicker(slotIndex) {
   const note = document.createElement("p");
   note.className = "mut";
   note.style.cssText = "margin:4px 0 8px";
-  note.textContent = "Isi box Nama, Tag, dan Series masing-masing sendiri, dan/atau pilih tombol Kelas Attack/Support/Defend (boleh dikombinasikan).";
+  note.textContent = "Isi box Nama, Tag, dan Series masing-masing sendiri, dan/atau pilih tombol Kelas Attack/Support/Defend (boleh dikombinasikan). Pilot yang sudah dipakai di slot lain tidak muncul di sini — satu pilot hanya bisa membawa satu unit dalam tim.";
   document.getElementById("teamPickGrid")?.before(note);
   renderPilotPickerGrid();
   document.getElementById("teamPickQ")?.focus();
@@ -1031,8 +1063,11 @@ function renderPilotPickerGrid() {
   const rar = document.getElementById("teamPickRar")?.value || "";
   const {tag, series} = pickerTagSeries();
   const rolePick = document.getElementById("teamPicker")?.dataset.role || "";
+  const pickerEl = document.getElementById("teamPicker");
+  const curSlot = Number(pickerEl?.dataset.slot);
+  const usedPilots = new Set(teamSlotsState().filter((s, si) => si !== curSlot && s.pilotId).map(s => Number(s.pilotId)));
   const playable = DATA.characters.filter(c => c.is_playable !== false).sort((a,b) => (b.rarity - a.rarity) || a.name.localeCompare(b.name));
-  const list = playable.filter(c => (!rar || String(c.rarity) === String(rar)) && (!rolePick || String(c.role) === String(rolePick)) && (!tag || tagNames(c).some(t=>t.toLowerCase().includes(tag))) && (!series || (c.series_set||[]).some(sx=>(seriesName.get(sx.series_id)||"").toLowerCase().includes(series))) && (!q || c.name.toLowerCase().includes(q) || roleMatchesSearch(c.role, q)));
+  const list = playable.filter(c => !usedPilots.has(Number(c.id)) && (!rar || String(c.rarity) === String(rar)) && (!rolePick || String(c.role) === String(rolePick)) && (!tag || tagNames(c).some(t=>t.toLowerCase().includes(tag))) && (!series || (c.series_set||[]).some(sx=>(seriesName.get(sx.series_id)||"").toLowerCase().includes(series))) && (!q || c.name.toLowerCase().includes(q) || roleMatchesSearch(c.role, q)));
   const {shown} = pickerPaginate(list, "pilot");
   const cnt = document.getElementById("teamPickCnt");
   if (cnt) cnt.textContent = `${list.length} pilot`;
@@ -1227,24 +1262,22 @@ function renderTeamSlots() {
     const weapon = weapons.find(w => String(w.id) === String(slot.weaponId)) || weapons[0] || null;
     const modRaw = slot.modId ? modById.get(Number(slot.modId)) : null;
     const mod = (modRaw && unit && modCompatible(unit, modRaw)) ? modRaw : null;
-    return `<div class="card slotcard" data-slot-index="${i}">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b><span class="draghandle" draggable="true" data-team-drag="${i}" title="Seret (drag) kartu ini ke slot lain untuk mengubah urutan serangan">⠿</span> Slot ${i+1} <span class="mut" style="font-weight:400;font-size:12px">(serangan ${i+1})</span></b><span style="display:flex;gap:6px;align-items:center"><button type="button" class="slotbtn" style="padding:4px 10px;font-size:12px" data-team-move="-1:${i}" title="Geser unit ini ke urutan sebelumnya" ${i===0?"disabled":""}>↑</button><button type="button" class="slotbtn" style="padding:4px 10px;font-size:12px" data-team-move="1:${i}" title="Geser unit ini ke urutan berikutnya" ${i===slots.length-1?"disabled":""}>↓</button><button type="button" class="btn" style="padding:4px 10px;font-size:12px" data-team-clear="${i}">Kosongkan</button></span></div>
-      <div class="head2" style="margin-top:8px">
+    return `<div class="card slotcard" data-slot-index="${i}" draggable="true" data-team-dragcard="${i}">
+      <div class="head2">
+        <span class="draghandle" data-team-drag="${i}" title="Seret kartu ini (drag and drop) untuk mengubah urutan serangan">☰</span>
         <button type="button" class="slotpick" data-team-pick="${i}" title="Klik untuk mengganti unit (pilih dari gambar)">
           ${unit ? imgTag(unit.icon, "slotimg") : `<span class="slotempty">＋<br>Pilih Unit</span>`}
         </button>
-        <div style="flex:1;min-width:220px">
-          <div><b>${unit ? esc(unit.name) : '<span class="mut">Slot kosong — klik gambar untuk memilih</span>'}</b> ${unit ? `<span class="mut">★${unit.rarity}</span> ${roleBadge(unit.role)} ${unit.ssp_config?pill("SSP"):""}` : ""}</div>
-          <div class="mut" style="font-size:12px">${unit ? esc(seriesLabel(unit)) : "Klik gambar untuk memilih unit dari galeri gambar."}</div>
-          ${unit ? `<div style="margin-top:4px">${tagNames(unit).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}${pilot ? `<span class="mut" style="margin-left:6px">Pilot: ${tagNames(pilot).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</span>` : ""}</div>` : ""}
+        <div class="slotmeta">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><b>Slot ${i+1}</b> <span class="mut" style="font-size:12px">(serangan ${i+1})</span> <b>${unit ? esc(unit.name) : '<span class="mut">Slot kosong — klik gambar untuk memilih</span>'}</b> ${unit ? `<span class="mut">★${unit.rarity}</span> ${roleBadge(unit.role)} ${unit.ssp_config?pill("SSP"):""}` : ""}</div><span style="display:flex;gap:6px;align-items:center"><button type="button" class="slotbtn" style="padding:4px 10px;font-size:12px" data-team-move="-1:${i}" title="Geser unit ini ke urutan sebelumnya" ${i===0?"disabled":""}>↑</button><button type="button" class="slotbtn" style="padding:4px 10px;font-size:12px" data-team-move="1:${i}" title="Geser unit ini ke urutan berikutnya" ${i===slots.length-1?"disabled":""}>↓</button><button type="button" class="btn" style="padding:4px 10px;font-size:12px" data-team-clear="${i}">Kosongkan</button></span></div>
+          <div class="slotinfo">${unit ? esc(seriesLabel(unit)) : "Klik gambar untuk memilih unit dari galeri gambar."} ${unit ? tagNames(unit).map(t=>`<span class="tag">${esc(t)}</span>`).join("") : ""}</div>
           <div class="slotbtns">
             <button type="button" class="slotbtn" data-team-pilot-pick="${i}" title="Klik untuk mengganti pilot">${pilot ? imgTag(pilot.icon, "th") : ""}<span>${pilot ? esc(pilot.name) : "Pilih pilot"}</span>${pilot ? roleBadge(pilot.role) : ""}</button>
             <button type="button" class="slotbtn" data-team-weapon-pick="${i}" title="Klik untuk mengganti senjata">${weapon ? `<span><b>${esc(weapon.name)}</b> <span class="mut">pow ${fmt(weapon.weapon_status?.power ?? "?")} · ${esc(attrNames(weapon.weapon_attr))}</span></span>` : "<span>Pilih senjata</span>"}</button>
             <button type="button" class="slotbtn" data-team-mod-pick="${i}" title="Klik untuk memilih Option Part yang cocok dengan unit ini">${mod ? `<span><b>${esc(mod.name)}</b> <span class="mut">${stars(mod.rarity)}</span></span>` : "<span>Option Part: —</span>"}</button>
           </div>
-          ${mod ? `<div class="mut" style="font-size:12px;margin-top:5px">Option Part cocok untuk unit ini (${esc(modRequirement(mod).type === "bebas" ? "semua unit" : modRequirement(mod).label)}) · ${esc((mod.set || []).map(e=>e.trait?.desc || e.trait?.name || "").filter(Boolean).join(" · "))}</div>` : ""}
-          ${weapon && weaponDebuffs(weapon).score ? `<div class="mut" style="font-size:12px;margin-top:6px">Debuff senjata Lv5 (skor ${weaponDebuffs(weapon).score}): ${esc(weaponDebuffs(weapon).items.map(x=>x.label).join(" · "))}</div>` : ""}
-          <div class="lbrow" style="margin-top:8px"><span class="mut" style="font-size:12px">LB unit ini:</span> ${[0,1,2,3].map(v=>`<button type="button" class="lbpill ${String(slot.lb)===String(v)?"on":""}" data-team-lb-slot="${i}" data-lb="${v}">${v}</button>`).join("")}</div>
+          <div class="slotinfo">${mod ? `Option Part cocok (${esc(modRequirement(mod).type === "bebas" ? "semua unit" : modRequirement(mod).label)}) · ${esc((mod.set || []).map(e=>e.trait?.desc || e.trait?.name || "").filter(Boolean).join(" · "))}` : ""}${weapon && weaponDebuffs(weapon).score ? `${mod ? "<br>" : ""}Debuff senjata Lv5 (skor ${weaponDebuffs(weapon).score}): ${esc(weaponDebuffs(weapon).items.map(x=>x.label).join(" · "))}` : ""}</div>
+          <div class="lbrow"><span class="mut" style="font-size:12px">LB:</span> ${[0,1,2,3].map(v=>`<button type="button" class="lbpill ${String(slot.lb)===String(v)?"on":""}" data-team-lb-slot="${i}" data-lb="${v}">${v}</button>`).join("")}</div>
         </div>
       </div>
     </div>`;
@@ -1352,14 +1385,16 @@ function wireTeamSlotEvents() {
     renderTeamSlots();
     computeTeamFromSlots();
   });
-  // Drag and drop reorder: seret handle ⠿ pada kartu slot ke kartu slot lain.
+  // Drag and drop reorder: seret seluruh kartu slot (atau handle ☰-nya) ke slot lain.
   wrap.addEventListener("dragstart", (ev) => {
+    const cardEl = ev.target.closest("[data-team-dragcard]");
     const handle = ev.target.closest("[data-team-drag]");
-    if (!handle) return;
-    const from = Number(handle.dataset.teamDrag);
+    if (!cardEl && !handle) return;
+    if (ev.target.closest("button:not([data-team-drag]), input, select, a")) { ev.preventDefault(); return; }
+    const from = Number((cardEl || handle).dataset.teamDragcard ?? (cardEl || handle).dataset.teamDrag);
     wrap.dataset.dragIdx = String(from);
     try { ev.dataTransfer.setData("text/plain", String(from)); ev.dataTransfer.effectAllowed = "move"; } catch (e) { /* noop */ }
-    const card = handle.closest(".slotcard");
+    const card = (cardEl || handle).closest(".slotcard");
     if (card) card.classList.add("dragging");
   });
   wrap.addEventListener("dragover", (ev) => {
@@ -1620,7 +1655,7 @@ function renderTeam() {
         <div><label>&nbsp;</label><button class="btn" id="teamBuildBtn" type="button">Auto Build Team</button></div>
       </div>
       <h3>Tim Kamu</h3>
-      <p class="mut" style="margin:0 0 8px">Klik <b>gambar unit</b> pada slot untuk mengganti unitnya dari galeri gambar. Pilot, senjata, Option Part, dan LB tiap unit bisa diganti sendiri di slotnya. Seret handle <b>⠿</b> pada kartu slot (drag and drop) atau tombol <b>↑↓</b> untuk mengubah urutan serangan 1–5: damage dihitung berurutan, debuff slot sebelumnya menempel ke slot berikutnya (jenis sama tidak menumpuk — diambil terkuat; jenis berbeda menumpuk). Targetnya default Dummy, atau musuh stage yang dipilih di panel Musuh Target. Catatan istilah: <b>supporter = kapal (ship)</b> di panel atas; <b>support unit</b> = slot unit bertipe support di dalam tim ini.</p>
+      <p class="mut" style="margin:0 0 8px">Klik <b>gambar unit</b> pada slot untuk mengganti unitnya dari galeri gambar. Pilot, senjata, Option Part, dan LB tiap unit bisa diganti sendiri di slotnya. <b>Seret seluruh kartu slot</b> (atau handle ☰-nya) untuk mengubah urutan serangan 1–5 — tombol ↑↓ juga tersedia: damage dihitung berurutan, debuff slot sebelumnya menempel ke slot berikutnya (jenis sama tidak menumpuk — diambil terkuat; jenis berbeda menumpuk). Pilot yang sudah dipakai di slot lain tidak muncul lagi di pemilih pilot (satu pilot hanya bisa membawa satu unit). Targetnya default Dummy, atau musuh stage yang dipilih di panel Musuh Target. Catatan istilah: <b>supporter = kapal (ship)</b> di panel atas; <b>support unit</b> = slot unit bertipe support di dalam tim ini.</p>
       <div id="teamSlots"></div>
       <div id="teamPicker" style="display:none;margin-bottom:12px"></div>
       <div class="mut" id="teamStatus">Tekan Auto Build Team untuk mengisi slot otomatis, atau isi slot manual lalu tekan Hitung Tim Manual.</div>
@@ -1883,7 +1918,7 @@ function renderOwned() {
   })) : [];
   view.innerHTML = `
     <h2>Event Unit</h2>
-    ${hosta("Halaman ini khusus <b>unit yang kena boost event</b> — unit SSR/UR yang tidak kena boost tidak ditampilkan. Pilih event, lalu centang <b>Series</b> dan/atau <b>Tag</b> boost-nya di bawah untuk menyaring daftarnya secara fleksibel (boleh lebih dari satu). Kolom <b>Punya</b> menandai unit yang kamu miliki (tersimpan otomatis di browser). Aturan boost tersedia untuk Grand Offensive Vol. 1–3.")}
+    ${hosta("Halaman ini khusus <b>unit yang kena boost event</b> — unit SSR/UR yang tidak kena boost tidak ditampilkan. Pilih event, lalu centang <b>Series</b> dan/atau <b>Tag</b> boost-nya di bawah untuk menyaring daftarnya secara fleksibel (boleh lebih dari satu). Kepemilikan unit diatur terpisah di menu <b>Koleksi Saya</b>. Aturan boost tersedia untuk Grand Offensive Vol. 1–3.")}
     <div class="owned-note">${rules ? `<b>${esc(evTitle)}</b> — ${esc(rules.note)}. <b>BISA</b> = boleh dibawa / kena boost; <b>BOTH</b> = kena series + tag sekaligus. Pengumuman resmi tidak menyebut angka pasti 100%.` : (evId ? `<b>${esc(evTitle)}</b> — aturan boost/sortie untuk event ini belum tersedia di data kita (baru Grand Offensive Vol. 1–3).` : `Pilih event untuk melihat unit yang bisa dibawa & kena boost. Total event tersedia: ${fmt(evOpts.length)} (termasuk yang sudah selesai).`)}</div>
     <div class="filters">
       <div><label>Event</label><select id="oEvent"><option value="">Tanpa event</option>${ownedEventGroups().map(g => `<optgroup label="${esc(g.label)}">${g.items.map(e => `<option value="${e.id}" ${String(evId) === e.id ? "selected" : ""}>${esc(e.title)}${e.dateLabel ? " · " + esc(e.dateLabel) : ""}</option>`).join("")}</optgroup>`).join("")}</select></div>
@@ -1900,20 +1935,18 @@ function renderOwned() {
         ${kind === "ship" ? '<span class="mut">Kapal hanya punya series — tag tidak berlaku untuk kapal.</span>' : boostTagCounts.map(t => `<label><input type="checkbox" class="oBoostTagChk" value="${t.id}" ${boostTags.includes(t.id) ? "checked" : ""}> ${esc(t.name)} <span class="mut">(${fmt(t.count)})</span></label>`).join("")}
       </div></div>` : ""}
       <div><label>Kepemilikan</label><select id="oOwn">${[["0", "Semua"], ["1", "Yang punya"], ["2", "Belum punya"]].map(([v, n]) => `<option value="${v}" ${own === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
-      <div style="display:flex;gap:6px;align-items:flex-end"><button type="button" class="pagerbtn" id="oExp">Export</button><button type="button" class="pagerbtn" id="oImp">Import</button><button type="button" class="pagerbtn" id="oClr">Reset</button><input type="file" id="oFile" accept="application/json" hidden></div>
     </div>
-    <table><thead><tr><th>Punya</th><th>${kind === "ship" ? "Kapal / Supporter" : "Unit"}</th><th class="num">Rarity</th><th>Series</th><th>Boost event</th></tr></thead>
+    <table><thead><tr><th>${kind === "ship" ? "Kapal / Supporter" : "Unit"}</th><th class="num">Rarity</th><th>Series</th><th>Boost event</th></tr></thead>
     <tbody>${info.items.map(x => {
       const has = OWNED.has(x.id);
       const link = kind === "ship" ? `#supporter/${x.id}` : `#unit/${x.id}`;
       const ser = kind === "ship" ? (supporterSeriesNames(x).join(", ") || (seriesName.get(ownedDerivedSeries(x)) || "—")) : seriesLabel(x);
       return `<tr class="${has ? "owned-row" : ""}">
-        <td><input type="checkbox" class="ochk" data-id="${x.id}" ${has ? "checked" : ""} title="Tandai yang dipunyai"></td>
-        <td><a class="rowlink" href="${link}">${imgTag(x.icon)}${esc(x.name)}</a></td>
+        <td><a class="rowlink" href="${link}">${imgTag(x.icon)}${esc(x.name)}</a> ${has ? pill("Dimiliki") : ""}</td>
         <td class="num">${stars(x.rarity)} ${RAR[x.rarity] || ""}</td>
         <td>${esc(ser)}</td>
         <td>${ownedBadges(x, kind, evId)}</td></tr>`;
-    }).join("") || '<tr><td colspan="5" class="mut">Tidak ada yang cocok.</td></tr>'}</tbody></table>
+    }).join("") || '<tr><td colspan="4" class="mut">Tidak ada yang cocok.</td></tr>'}</tbody></table>
     ${pagerHtml("owned", info)}`;
 
   const setF = () => {
@@ -1931,20 +1964,73 @@ function renderOwned() {
   }));
   view.querySelectorAll(".oBoostSeriesChk,.oBoostTagChk").forEach(c => c.addEventListener("change", setF));
   $("oQ").addEventListener("input", () => { setF(); const el = $("oQ"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
-  view.querySelectorAll(".ochk").forEach(c => c.addEventListener("change", () => {
+}
+
+function renderCollection() {
+  setNav("collection");
+  const f0 = window.__collectionFilter || {};
+  const rawQ = f0.q || "";
+  const kind = f0.kind || "unit";
+  const rar = f0.rarity === undefined ? "45" : f0.rarity;
+  const own = f0.own !== undefined ? f0.own : (OWNED.size ? "1" : "0");
+  window.__collectionFilter = {kind, rarity: rar, own, q: rawQ};
+  const list0 = kind === "ship" ? DATA.supporters : DATA.units;
+  const q = rawQ.toLowerCase();
+  let list = list0.filter(x => {
+    if (rar === "45") { if (x.rarity < 4) return false; }
+    else if (rar && String(x.rarity) !== String(rar)) return false;
+    const has = OWNED.has(x.id);
+    if (own === "1" && !has) return false;
+    if (own === "2" && has) return false;
+    if (q) {
+      const hay = [x.name, kind === "ship" ? supporterSeriesNames(x).join(" ") : (seriesLabel(x) + " " + tagNames(x).join(" "))].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  }).sort((a, b) => (OWNED.has(b.id) ? 1 : 0) - (OWNED.has(a.id) ? 1 : 0) || (b.rarity - a.rarity) || a.name.localeCompare(b.name));
+  const info = paginateList(list, "collection", {kind, rarity: rar, own, q: rawQ}, 50);
+  const ownUnits = DATA.units.filter(x => OWNED.has(x.id));
+  const ownShips = DATA.supporters.filter(x => OWNED.has(x.id));
+  view.innerHTML = `
+    <h2>Koleksi Saya (${fmt(OWNED.size)})</h2>
+    ${hosta("Tempat khusus menandai kupunya unit/kapal — terpisah dari Event Unit. Centang kolom <b>Punya</b> untuk menandai (tersimpan otomatis di browser, localStorage). Tanda ini juga dipakai filter “Yang punya” di Event Unit dan untuk menandai pilot yang sudah dipakai di Build Team.")}
+    ${statBoxes("Ringkasan Koleksi", [["Unit dimiliki", fmt(ownUnits.length)], ["UR", fmt(ownUnits.filter(x => x.rarity === 5).length)], ["SSR", fmt(ownUnits.filter(x => x.rarity === 4).length)], ["Kapal dimiliki", fmt(ownShips.length)]])}
+    <div class="filters">
+      <div><label>Jenis</label><select id="cKind"><option value="unit" ${kind === "unit" ? "selected" : ""}>Unit</option><option value="ship" ${kind === "ship" ? "selected" : ""}>Kapal / Supporter</option></select></div>
+      <div><label>Cari</label><input type="text" id="cQ" value="${esc(rawQ)}" placeholder="Nama / series / tag…"></div>
+      <div><label>Rarity</label><select id="cRar">${[["", "Semua rarity"], ["45", "UR + SSR"], ["5", "5★ UR"], ["4", "4★ SSR"], ["3", "3★ SR"], ["2", "2★ R"], ["1", "1★ N"]].map(([v, n]) => `<option value="${v}" ${rar === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div><label>Kepemilikan</label><select id="cOwn">${[["0", "Semua"], ["1", "Yang punya"], ["2", "Belum punya"]].map(([v, n]) => `<option value="${v}" ${own === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div style="display:flex;gap:6px;align-items:flex-end"><button type="button" class="pagerbtn" id="cExp">Export</button><button type="button" class="pagerbtn" id="cImp">Import</button><button type="button" class="pagerbtn" id="cClr">Reset</button><input type="file" id="cFile" accept="application/json" hidden></div>
+    </div>
+    <table><thead><tr><th>Punya</th><th>${kind === "ship" ? "Kapal / Supporter" : "Unit"}</th><th class="num">Rarity</th><th>Series</th></tr></thead>
+    <tbody>${info.items.map(x => {
+      const has = OWNED.has(x.id);
+      const link = kind === "ship" ? `#supporter/${x.id}` : `#unit/${x.id}`;
+      const ser = kind === "ship" ? (supporterSeriesNames(x).join(", ") || (seriesName.get(ownedDerivedSeries(x)) || "—")) : seriesLabel(x);
+      return `<tr class="${has ? "owned-row" : ""}">
+        <td><input type="checkbox" class="cchk" data-id="${x.id}" ${has ? "checked" : ""} title="Tandai yang dipunyai"></td>
+        <td><a class="rowlink" href="${link}">${imgTag(x.icon)}${esc(x.name)}</a></td>
+        <td class="num">${stars(x.rarity)} ${RAR[x.rarity] || ""}</td>
+        <td>${esc(ser)}</td></tr>`;
+    }).join("") || '<tr><td colspan="4" class="mut">Tidak ada yang cocok.</td></tr>'}</tbody></table>
+    ${pagerHtml("collection", info)}`;
+  const setF = () => { window.__collectionFilter = {kind: $("cKind").value, rarity: $("cRar").value, own: $("cOwn").value, q: $("cQ").value}; renderCollection(); };
+  ["cKind", "cRar", "cOwn"].forEach(id => $(id).addEventListener("change", setF));
+  $("cQ").addEventListener("input", () => { setF(); const el = $("cQ"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+  view.querySelectorAll(".cchk").forEach(c => c.addEventListener("change", () => {
     const id = Number(c.dataset.id);
     const wasEmpty = OWNED.size === 0;
     if (c.checked) OWNED.add(id); else OWNED.delete(id);
     saveOwned();
-    if (c.checked && wasEmpty && window.__ownedFilter && window.__ownedFilter.own !== "1") window.__ownedFilter.own = "1";
-    renderOwned();
+    if (c.checked && wasEmpty && window.__collectionFilter && window.__collectionFilter.own !== "1") window.__collectionFilter.own = "1";
+    renderCollection();
   }));
-  $("oExp").addEventListener("click", () => {
+  $("cExp").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify([...OWNED])], { type: "application/json" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "sdgen-owned.json"; a.click(); URL.revokeObjectURL(a.href);
   });
-  $("oImp").addEventListener("click", () => $("oFile").click());
-  $("oFile").addEventListener("change", ev => {
+  $("cImp").addEventListener("click", () => $("cFile").click());
+  $("cFile").addEventListener("change", ev => {
     const file = ev.target.files[0]; if (!file) return;
     const fr = new FileReader();
     fr.onload = () => {
@@ -1952,12 +2038,12 @@ function renderOwned() {
         const arr = JSON.parse(fr.result);
         if (!Array.isArray(arr)) { alert("File JSON harus berupa array ID."); return; }
         arr.forEach(x => { const n = Number(x); if (Number.isFinite(n)) OWNED.add(n); });
-        saveOwned(); renderOwned(); alert("Import " + arr.length + " entri.");
+        saveOwned(); renderCollection(); alert("Import " + arr.length + " entri.");
       } catch (e) { alert("File JSON tidak valid."); }
     };
     fr.readAsText(file); ev.target.value = "";
   });
-  $("oClr").addEventListener("click", () => { if (confirm("Hapus semua tanda kepemilikan?")) { OWNED.clear(); saveOwned(); renderOwned(); } });
+  $("cClr").addEventListener("click", () => { if (confirm("Hapus semua tanda kepemilikan?")) { OWNED.clear(); saveOwned(); renderCollection(); } });
 }
 
 function enhanceTables() {
