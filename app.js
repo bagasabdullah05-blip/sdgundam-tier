@@ -1835,8 +1835,10 @@ function renderOwned() {
   const kind = f0.kind || "unit";
   const rar = f0.rarity === undefined ? "45" : f0.rarity;
   const boost = f0.boost || "";
+  const boostSeries = Array.isArray(f0.boostSeries) ? f0.boostSeries.map(Number).filter(Number.isFinite) : [];
+  const boostTags = Array.isArray(f0.boostTags) ? f0.boostTags.map(Number).filter(Number.isFinite) : [];
   const own = f0.own !== undefined ? f0.own : (OWNED.size ? "1" : "0");
-  const f = { event: evId, kind, rarity: rar, boost, own, q: rawQ };
+  const f = { event: evId, kind, rarity: rar, boost, boostSeries, boostTags, own, q: rawQ };
   window.__ownedFilter = f;
   const rules = ownedEventRules(evId);
   const list0 = kind === "ship" ? DATA.supporters : DATA.units;
@@ -1847,6 +1849,9 @@ function renderOwned() {
     if (own === "1" && !has) return false;
     if (own === "2" && has) return false;
     const st = ownedStatus(x, kind, evId);
+    if (rules && !st.any) return false;
+    if (rules && boostSeries.length && !boostSeries.some(id => kind === "ship" ? ownedDerivedSeries(x) === id : holderSeriesIds(x).includes(id))) return false;
+    if (rules && boostTags.length && kind === "unit" && !boostTags.some(id => holderTagIds(x).includes(id))) return false;
     if (boost === "any" && !st.any) return false;
     if (boost === "both" && !st.both) return false;
     if (boost === "series" && !(st.series && !st.tag)) return false;
@@ -1860,28 +1865,40 @@ function renderOwned() {
   });
   const prio = x => { const st = ownedStatus(x, kind, evId); return st.both ? 3 : st.any ? 2 : 0; };
   list.sort((a, b) => (prio(b) - prio(a)) || (b.rarity - a.rarity) || a.name.localeCompare(b.name));
-  const info = paginateList(list, "owned", { event: evId, kind, rarity: rar, boost, own, q }, 50);
+  const info = paginateList(list, "owned", { event: evId, kind, rarity: rar, boost, boostSeries, boostTags, own, q }, 50);
 
-  const ownUnits = DATA.units.filter(x => OWNED.has(x.id));
-  const ownShips = DATA.supporters.filter(x => OWNED.has(x.id));
-  const cntAny = rules ? (kind === "unit" ? ownUnits.filter(x => ownedStatus(x, "unit", evId).any).length : ownShips.filter(x => ownedStatus(x, "ship", evId).any).length) : null;
-  const cntBoth = rules ? ownUnits.filter(x => ownedStatus(x, "unit", evId).both).length : null;
   const evOpts = ownedAllEvents();
   const selEv = evOpts.find(e => e.id === String(evId)) || null;
   const evTitle = selEv ? (selEv.title + (selEv.dateLabel ? " · " + selEv.dateLabel : "")) : ("Event " + evId);
 
+  const boostSeriesCounts = rules ? rules.series.map(id => ({
+    id,
+    name: seriesName.get(id) || ("Series " + id),
+    count: (kind === "unit" ? DATA.units : DATA.supporters).filter(x => kind === "ship" ? ownedDerivedSeries(x) === id : holderSeriesIds(x).includes(id)).length,
+  })) : [];
+  const boostTagCounts = rules ? rules.tags.map(id => ({
+    id,
+    name: factionName.get(id) || ("Tag " + id),
+    count: kind === "unit" ? DATA.units.filter(x => holderTagIds(x).includes(id)).length : 0,
+  })) : [];
   view.innerHTML = `
-    <h2>Unit Saya (${fmt(OWNED.size)})</h2>
-    ${hosta("Tandai unit/kapal yang kamu punya lewat kolom <b>Punya</b> — tersimpan otomatis di browser (localStorage). Pilih event (semua event sudah tersedia: selesai, berjalan, maupun mendatang) untuk melihat <b>BISA</b> dibawa (kena series/tag) dan <b>BOTH</b> (series + tag sekaligus = boost maksimal). Tanggal di pilihan event diambil dari <b>scheduleId</b> (perkiraan jadwal). Aturan boost tersedia untuk Grand Offensive Vol. 1–3; event lain ditandai belum ada aturan. Setelah unit dicentang, daftar otomatis menyesuaikan ke roster yang dipunyai dan diurutkan dari yang kena boost.")}
-    ${statBoxes("Ringkasan", [["Unit dimiliki", fmt(ownUnits.length)], ["UR", fmt(ownUnits.filter(x => x.rarity === 5).length)], ["SSR", fmt(ownUnits.filter(x => x.rarity === 4).length)], ["Kapal dimiliki", fmt(ownShips.length)], ["Bisa dibawa (event)", fmt(cntAny)], ["BOTH (series+tag)", fmt(cntBoth)]])}
+    <h2>Event Unit</h2>
+    ${hosta("Halaman ini khusus <b>unit yang kena boost event</b> — unit SSR/UR yang tidak kena boost tidak ditampilkan. Pilih event, lalu centang <b>Series</b> dan/atau <b>Tag</b> boost-nya di bawah untuk menyaring daftarnya secara fleksibel (boleh lebih dari satu). Kolom <b>Punya</b> menandai unit yang kamu miliki (tersimpan otomatis di browser). Aturan boost tersedia untuk Grand Offensive Vol. 1–3.")}
     <div class="owned-note">${rules ? `<b>${esc(evTitle)}</b> — ${esc(rules.note)}. <b>BISA</b> = boleh dibawa / kena boost; <b>BOTH</b> = kena series + tag sekaligus. Pengumuman resmi tidak menyebut angka pasti 100%.` : (evId ? `<b>${esc(evTitle)}</b> — aturan boost/sortie untuk event ini belum tersedia di data kita (baru Grand Offensive Vol. 1–3).` : `Pilih event untuk melihat unit yang bisa dibawa & kena boost. Total event tersedia: ${fmt(evOpts.length)} (termasuk yang sudah selesai).`)}</div>
-    ${eventGuideHtml(evId)}
     <div class="filters">
       <div><label>Event</label><select id="oEvent"><option value="">Tanpa event</option>${ownedEventGroups().map(g => `<optgroup label="${esc(g.label)}">${g.items.map(e => `<option value="${e.id}" ${String(evId) === e.id ? "selected" : ""}>${esc(e.title)}${e.dateLabel ? " · " + esc(e.dateLabel) : ""}</option>`).join("")}</optgroup>`).join("")}</select></div>
       <div><label>Jenis</label><select id="oKind"><option value="unit" ${kind === "unit" ? "selected" : ""}>Unit</option><option value="ship" ${kind === "ship" ? "selected" : ""}>Kapal / Supporter</option></select></div>
       <div><label>Cari</label><input type="text" id="oQ" value="${esc(rawQ)}" placeholder="Nama / series / tag…"></div>
       <div><label>Rarity</label><select id="oRar">${[["", "Semua rarity"], ["45", "UR + SSR"], ["5", "5★ UR"], ["4", "4★ SSR"], ["3", "3★ SR"], ["2", "2★ R"], ["1", "1★ N"]].map(([v, n]) => `<option value="${v}" ${rar === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
-      <div><label>Boost event</label><select id="oBoost">${[["", "Semua"], ["any", "Bisa dibawa"], ["both", "BOTH (series+tag)"], ["series", "Series saja"], ["tag", "Tag saja"], ["none", "Tidak kena"]].map(([v, n]) => `<option value="${v}" ${boost === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      <div><label>Boost event</label><div class="checks boostchecks">
+        ${[["any", "BISA (kena boost)"], ["both", "BOTH (series+tag)"], ["series", "Series saja"], ["tag", "Tag saja"]].map(([v, n]) => `<label><input type="checkbox" class="oBoostChk" value="${v}" ${v === boost || (!boost && v === "any") ? "checked" : ""}> ${n}</label>`).join("")}
+      </div></div>
+      ${rules ? `<div style="flex-basis:100%"><label>Series boost</label><div class="checks boostchecks">
+        ${boostSeriesCounts.map(s => `<label><input type="checkbox" class="oBoostSeriesChk" value="${s.id}" ${boostSeries.includes(s.id) ? "checked" : ""}> ${esc(s.name)} <span class="mut">(${fmt(s.count)})</span></label>`).join("")}
+      </div></div>
+      <div style="flex-basis:100%"><label>Tag boost</label><div class="checks boostchecks">
+        ${kind === "ship" ? '<span class="mut">Kapal hanya punya series — tag tidak berlaku untuk kapal.</span>' : boostTagCounts.map(t => `<label><input type="checkbox" class="oBoostTagChk" value="${t.id}" ${boostTags.includes(t.id) ? "checked" : ""}> ${esc(t.name)} <span class="mut">(${fmt(t.count)})</span></label>`).join("")}
+      </div></div>` : ""}
       <div><label>Kepemilikan</label><select id="oOwn">${[["0", "Semua"], ["1", "Yang punya"], ["2", "Belum punya"]].map(([v, n]) => `<option value="${v}" ${own === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
       <div style="display:flex;gap:6px;align-items:flex-end"><button type="button" class="pagerbtn" id="oExp">Export</button><button type="button" class="pagerbtn" id="oImp">Import</button><button type="button" class="pagerbtn" id="oClr">Reset</button><input type="file" id="oFile" accept="application/json" hidden></div>
     </div>
@@ -1899,8 +1916,20 @@ function renderOwned() {
     }).join("") || '<tr><td colspan="5" class="mut">Tidak ada yang cocok.</td></tr>'}</tbody></table>
     ${pagerHtml("owned", info)}`;
 
-  const setF = () => { window.__ownedFilter = { event: $("oEvent").value, kind: $("oKind").value, rarity: $("oRar").value, boost: $("oBoost").value, own: $("oOwn").value, q: $("oQ").value }; renderOwned(); };
-  ["oEvent", "oKind", "oRar", "oBoost", "oOwn"].forEach(id => $(id).addEventListener("change", setF));
+  const setF = () => {
+    const chk = document.querySelector('.oBoostChk:checked');
+    const bs = [...view.querySelectorAll('.oBoostSeriesChk:checked')].map(c => Number(c.value));
+    const bt = [...view.querySelectorAll('.oBoostTagChk:checked')].map(c => Number(c.value));
+    window.__ownedFilter = { event: $("oEvent").value, kind: $("oKind").value, rarity: $("oRar").value, boost: chk ? chk.value : "", boostSeries: bs, boostTags: bt, own: $("oOwn").value, q: $("oQ").value };
+    renderOwned();
+  };
+  ["oEvent", "oKind", "oRar", "oOwn"].forEach(id => $(id).addEventListener("change", setF));
+  view.querySelectorAll(".oBoostChk").forEach(c => c.addEventListener("change", () => {
+    if (c.checked) view.querySelectorAll(".oBoostChk").forEach(o => { if (o !== c) o.checked = false; });
+    else if (!view.querySelector(".oBoostChk:checked")) document.querySelector('.oBoostChk[value="any"]').checked = true;
+    setF();
+  }));
+  view.querySelectorAll(".oBoostSeriesChk,.oBoostTagChk").forEach(c => c.addEventListener("change", setF));
   $("oQ").addEventListener("input", () => { setF(); const el = $("oQ"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   view.querySelectorAll(".ochk").forEach(c => c.addEventListener("change", () => {
     const id = Number(c.dataset.id);
