@@ -883,7 +883,83 @@ function teamSlotsState() {
   if (!window.__teamSlots) window.__teamSlots = Array.from({length:5}, () => ({unitId:"", pilotId:"", weaponId:"", modId:"", lb:"3"}));
   return window.__teamSlots;
 }
-function computeSlotDamage(slot, settings, supporter, lb, defender, activeDebuffs = null) {
+function condMatchesUnit(cond, unit, pilot) {
+  if (!cond) return true;
+  if (cond.unit_ids && !E.parseCsvInts(cond.unit_ids).includes(unit.id)) return false;
+  if (cond.unit_tags && !holderTagIds(unit).some(id => E.parseCsvInts(cond.unit_tags).includes(id))) return false;
+  if (cond.unit_series && !holderSeriesIds(unit).some(id => E.parseCsvInts(cond.unit_series).includes(id))) return false;
+  if (cond.unit_role && unit.role !== parseInt(cond.unit_role, 10)) return false;
+  if (cond.unit_size && unit.body_type !== parseInt(cond.unit_size, 10)) return false;
+  if (cond.character_tags_id && pilot && !holderTagIds(pilot).some(id => E.parseCsvInts(cond.character_tags_id).includes(id))) return false;
+  if (cond.character_series_id && pilot && !holderSeriesIds(pilot).some(id => E.parseCsvInts(cond.character_series_id).includes(id))) return false;
+  if (cond.character_ids && pilot && !E.parseCsvInts(cond.character_ids).includes(pilot.id)) return false;
+  return true;
+}
+function allyBuffsForSlot(slotIdx, allSlots) {
+  const slots = allSlots || teamSlotsState();
+  const me = slots[slotIdx];
+  const myUnit = me?.unitId ? unitById.get(Number(me.unitId)) : null;
+  if (!myUnit) return {atkPct:0, defPct:0, sources:[]};
+  let atkPct = 0, defPct = 0;
+  const sources = [];
+  const add = (src, label) => { sources.push({src, label}); };
+  slots.forEach((s, si) => {
+    if (si === slotIdx || !s.unitId) return;
+    const srcUnit = unitById.get(Number(s.unitId));
+    const srcPilot = s.pilotId ? charById.get(Number(s.pilotId)) : null;
+    const isSp = (srcPilot?.rarity || 5) < 5;
+    const collect = (abilities, srcName) => {
+      for (const w of abilities || []) {
+        for (const pack of [w.ability, w.ability_sp]) {
+          if (!pack?.traits) continue;
+          for (const tw of pack.traits) {
+            const t = tw.trait || tw;
+            if (!t || t.trait_type !== 13) continue;
+            const tc = t.target_condition || {};
+            if (tc.target !== "SameGroup") continue;
+            if (!condMatchesUnit(t.active_condition, srcUnit, srcPilot)) continue;
+            if (!condMatchesUnit(tc, myUnit, null)) continue;
+            for (const g of (t.granted_trait_set || [])) {
+              const it = g.trait || g;
+              if (!it) continue;
+              if (it.trait_type === 7) { atkPct += it.trait_value || 0; add(srcName, `ATK +${it.trait_value}%`); }
+              else if (it.trait_type === 9) { defPct += it.trait_value || 0; add(srcName, `DEF +${it.trait_value}%`); }
+            }
+          }
+        }
+      }
+    };
+    if (srcPilot) collect(srcPilot.abilities, srcPilot.name);
+    if (srcUnit) collect(srcUnit.abilities, srcUnit.name);
+    void isSp;
+  });
+  // Buff per-unit se-skuad untuk pilot slot ini sendiri (type 7, desc menyebut squad):
+  // "For each unit in the same squad with specified tags, increase ATK by X% (up to Y%)"
+  const myPilot = me.pilotId ? charById.get(Number(me.pilotId)) : null;
+  if (myPilot && myUnit) {
+    const squadUnits = slots.map(s => s.unitId ? unitById.get(Number(s.unitId)) : null).filter(Boolean);
+    for (const w of myPilot.abilities || []) {
+      for (const pack of [w.ability, w.ability_sp]) {
+        if (!pack?.traits) continue;
+        for (const tw of pack.traits) {
+          const t = tw.trait || tw;
+          if (!t || t.trait_type !== 7) continue;
+          const desc = String(t.desc || "").toLowerCase();
+          if (!desc.includes("squad")) continue;
+          if (!condMatchesUnit(t.active_condition, myUnit, myPilot)) continue;
+          const tc = t.target_condition || {};
+          const matched = squadUnits.filter(u => condMatchesUnit(tc.target === "SameGroup" ? tc : null, u, null)).length;
+          const capM = String(t.desc || "").match(/up to (\d+)%/i);
+          const cap = capM ? Number(capM[1]) : Math.max(0, (t.trait_value || 0) * 5);
+          const inc = Math.min(cap, matched * (t.trait_value || 0));
+          if (inc > 0) { atkPct += inc; add(myPilot.name, `ATK +${inc}% (${matched} unit se-skuad)`); }
+        }
+      }
+    }
+  }
+  return {atkPct, defPct, sources};
+}
+function computeSlotDamage(slot, settings, supporter, lb, defender, activeDebuffs = null, allyBuff = null) {
   const unit = slot.unitId ? unitById.get(Number(slot.unitId)) : null;
   if (!unit) return null;
   const pilot = charById.get(Number(slot.pilotId)) || null;
@@ -902,9 +978,10 @@ function computeSlotDamage(slot, settings, supporter, lb, defender, activeDebuff
   if (!pilot || !weapon) return {unit, pilot, weapon, mod, appliedDebuffs, ownDebuffs, expected:0, noncrit:0, crit:0, critRate:0, unusable:true, usefulness: useRow?.usefulnessScore ?? 0, suppMatch:false, role: unit.role};
   if (!E.isWeaponUsable(weapon, settings.terrain)) return {unit, pilot, weapon, mod, appliedDebuffs, ownDebuffs, expected:0, noncrit:0, crit:0, critRate:0, unusable:true, usefulness: useRow?.usefulnessScore ?? 0, suppMatch:false, role: unit.role};
   const suppBonus = E.supporterBonuses(supporter, lb, unit, DATA.supporterGrowth);
+  const allyAtkPct = allyBuff?.atkPct || 0;
   const unitStats = E.attackerUnitStats(unit, {
     limitBreak: String(slot.lb ?? settings.atkLimitBreak), spMode: settings.spMode, applyConditionalPassive: settings.applyConditionalPassive, character: pilot,
-    statBuffPercent: settings.buffPctAtk + suppBonus.statPercent, statBuffFlat: settings.buffFlatAtk + suppBonus.atkFlat,
+    statBuffPercent: settings.buffPctAtk + suppBonus.statPercent + allyAtkPct, statBuffFlat: settings.buffFlatAtk + suppBonus.atkFlat,
     sspMode: settings.sspMode, statModifiers: [], isNpc: false, applySkills: settings.applySkills,
   });
   const weaponStats = E.weaponPower(weapon, settings.weaponLevel, settings.applyConditionalWeaponEffect, false, 0, settings.sspMode, unit.ssp_config);
@@ -937,7 +1014,7 @@ function computeSlotDamage(slot, settings, supporter, lb, defender, activeDebuff
     const lbRow = (supporter.lb_skills || []).find(x => x.limit_break_step === lb) || (supporter.lb_skills || [])[0];
     suppMatch = (lbRow?.leader_skill?.skills || []).some(sk => sk.trait_content?.trait_value?.trait_type === 9 && E.supporterConditionList(sk.trait_condition, unit));
   }
-  return {unit, pilot, weapon, mod, appliedDebuffs, ownDebuffs, expected, noncrit: nc.damage, crit: cr.damage, critRate, usefulness: useRow?.usefulnessScore ?? 0, survivePct: useRow?.survivePct ?? 0, utilityPct: useRow?.utilityPct ?? 0, role: unit.role, suppMatch, suppBonus, unusable:false};
+  return {unit, pilot, weapon, mod, appliedDebuffs, ownDebuffs, allyBuff, expected, noncrit: nc.damage, crit: cr.damage, critRate, usefulness: useRow?.usefulnessScore ?? 0, survivePct: useRow?.survivePct ?? 0, utilityPct: useRow?.utilityPct ?? 0, role: unit.role, suppMatch, suppBonus, unusable:false};
 }
 function openPickerModal(titleHtml, opts = {}) {
   const picker = document.getElementById("teamPicker");
@@ -1298,7 +1375,7 @@ function computeTeamFromSlots() {
   // jenis berbeda menumpuk berdampingan.
   const activeDebuffs = new Map();
   const results = slots.map((slot, i) => {
-    const r = computeSlotDamage(slot, settings, supporter, lb, defender, activeDebuffs);
+    const r = computeSlotDamage(slot, settings, supporter, lb, defender, activeDebuffs, allyBuffsForSlot(i, slots));
     if (r && !r.unusable && r.expected > 0 && r.ownDebuffs) {
       for (const it of r.ownDebuffs.items) {
         const val = it.pct ?? it.flat ?? 0;
@@ -1322,11 +1399,12 @@ function computeTeamFromSlots() {
       <div style="margin-top:8px">Senjata: <b>${esc(c.weapon.name)}</b><br>Pilot: ${esc(c.pilot.name)} ${tagNames(c.pilot).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}<br>
       ${c.mod ? `Option Part: <b>${esc(c.mod.name)}</b> <span class="mut">${stars(c.mod.rarity)}</span><br>` : ""}
       <span class="mut">Expected</span> <b>${fmt(c.expected)}</b> <span class="mut">(non-crit ${fmt(c.noncrit)} · crit ${fmt(c.crit)} · crit% ${fmt(c.critRate)})</span><br>
+      ${(c.allyBuff?.atkPct || c.allyBuff?.defPct) ? `<span class="mut">Buff sekutu aktif: ATK +${c.allyBuff.atkPct}% · DEF +${c.allyBuff.defPct}% — ${esc([...new Map(c.allyBuff.sources.map(s => [s.src + "|" + s.label, `${s.label} (${s.src})`])).values()].join(" · "))}</span><br>` : ""}
       ${c.appliedDebuffs?.length ? `<span class="mut">Debuff aktif sebelum serangan ini: ${esc(c.appliedDebuffs.map(d=>`${d.label} (Slot ${d.sourceSlot})`).join(" · "))}</span><br>` : ""}
       ${c.ownDebuffs?.score ? `<span class="mut">Debuff dari serangan ini (skor ${c.ownDebuffs.score}): ${esc(c.ownDebuffs.items.map(x=>x.label).join(" · "))}</span><br>` : ""}
       Skor kegunaan: <b>${esc(c.usefulness)}</b> ${c.suppMatch ? pill("Buff supporter cocok") : ""}</div>
     </div>`).join("")}</div>
-    <p class="mut" style="margin-top:10px">Total expected tim manual: <b style="color:var(--txt)">${fmt(total)}</b> vs ${esc(defender.label)}. Urutan hitung berurutan <b style="color:var(--txt)">Slot 1→2→3→4→5</b> (geser urutan unit dengan tombol ↑↓ di slotnya): debuff trait senjata Lv5 dari slot sebelumnya sudah menempel saat slot berikutnya menyerang — **DEF Down** menurunkan DEF unit Dummy dan **MOB Down** menurunkan mobility-nya lewat jalur statModifiers di defenderStats (rumus aslinya), jadi damage slot berikutnya naik. Debuff **sama tidak menumpuk** (diambil yang terkuat), debuff **berbeda jenis menumpuk berdampingan**. Jenis lain (ATK Down, ACC Down, Beam/Physical/Special Power Down, MP/MOV/range) tercatat & ditampilkan, tapi tidak mengubah damage ke Dummy di simulasi ini karena Dummy tidak menyerang balik. Option Part tiap slot diteruskan ke scenarioDamage sebagai selectedMod (trait damage%-nya dihitung engine); LB tiap slot diatur di slotnya. Auto Build tetap menilai kandidat secara mandiri, lalu hasilnya dihitung berurutan di sini.</p>`;
+    <p class="mut" style="margin-top:10px">Total expected tim manual: <b style="color:var(--txt)">${fmt(total)}</b> vs ${esc(defender.label)}. Urutan hitung berurutan <b style="color:var(--txt)">Slot 1→2→3→4→5</b> (geser urutan unit dengan tombol ↑↓ di slotnya): debuff trait senjata Lv5 dari slot sebelumnya sudah menempel saat slot berikutnya menyerang — **DEF Down** menurunkan DEF unit Dummy dan **MOB Down** menurunkan mobility-nya lewat jalur statModifiers di defenderStats (rumus aslinya), jadi damage slot berikutnya naik. Debuff **sama tidak menumpuk** (diambil yang terkuat), debuff **berbeda jenis menumpuk berdampingan**. Jenis lain (ATK Down, ACC Down, Beam/Physical/Special Power Down, MP/MOV/range) tercatat & ditampilkan, tapi tidak mengubah damage ke Dummy di simulasi ini karena Dummy tidak menyerang balik. Buff sekutu permanen dari ability pilot/unit slot lain (granted trait SameGroup — mis. EX Character Ability, Phenex) yang syarat targetnya cocok untuk unit ini juga ikut menaikkan ATK slot ini, begitu juga buff per-unit se-skuad pilotnya sendiri; DEF-nya dicatat di kartu. Conditional passive tetap mengikuti setting kalkulator (nonaktif secara default), jadi buff bersyarat turn/pertempuran yang tidak terpenuhi di skenario ini tidak ikut. Option Part tiap slot diteruskan ke scenarioDamage sebagai selectedMod (trait damage%-nya dihitung engine); LB tiap slot diatur di slotnya. Auto Build tetap menilai kandidat secara mandiri, lalu hasilnya dihitung berurutan di sini.</p>`;
 }
 function wireTeamSlotEvents() {
   const wrap = document.getElementById("teamSlots");
